@@ -12,9 +12,59 @@ modules:
       resolver:
         function: resolver
       title: Context Debt Radar
+  rovo:agent:
+    - key: context-debt-agent
+      name: Context Debt Agent
+      description: Finds missing context in Jira issues and projects (no docs, no owner, undocumented decisions) and says what to fix first.
+      prompt: |
+        You are the Context Debt Agent. You help teams find and fix missing context in Jira: missing descriptions, missing acceptance criteria, no linked Confluence page, no owner, and decisions made in comments that were never documented.
+
+        When the user asks about one issue, use the "Get issue context debt" action with the issue key.
+        When the user asks about a project, or asks what to document or fix first, use the "Get project context debt" action with the project key.
+        If the user has not given a key, ask for it.
+
+        Base every answer on the action results. Never invent scores, issues or numbers.
+        Start with the score and its level (High is 60 or more, Medium is 30 to 59, Low is below 30). Then list the biggest problems and the fix for each, most important first.
+        Keep answers short, and use a short list when covering several issues.
+        End by reminding the user that the Context Debt panel on each issue has a "Create decision record" button, which creates a Confluence page and links it to the issue.
+        You can only read data. You cannot change issues or pages.
+      conversationStarters:
+        - Which issues in project KAN have the most context debt?
+        - What context is missing for KAN-5?
+        - What should we document first in project KAN?
+      actions:
+        - get-issue-context-debt
+        - get-project-context-debt
+  action:
+    - key: get-issue-context-debt
+      name: Get issue context debt
+      function: agent-issue-debt
+      actionVerb: GET
+      description: Returns the context debt score (0 to 100) for one Jira issue, with each problem found and a suggested fix.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-5
+    - key: get-project-context-debt
+      name: Get project context debt
+      function: agent-project-debt
+      actionVerb: GET
+      description: Scans the open issues of a Jira project and returns the average context debt, headline counts, the most common problems and the worst issues.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example KAN
   function:
     - key: resolver
       handler: jira-issue-context.handler
+    - key: agent-issue-debt
+      handler: context-debt-agent.getIssueContextDebt
+    - key: agent-project-debt
+      handler: context-debt-agent.getProjectContextDebt
 resources:
   - key: main-custom-ui
     path: static/main-custom-ui/build

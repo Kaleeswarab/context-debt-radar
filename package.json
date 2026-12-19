@@ -1,6 +1,6 @@
 {
   "dependencies": {
+    "@forge/api": "^8.6.1",
     "@forge/resolver": "^2.0.0"
-  },
-  "devDependencies": {}
+  }
 }
