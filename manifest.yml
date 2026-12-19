@@ -40,3 +40,4 @@ permissions:
     - read:confluence-content.all
     - read:confluence-space.summary
     - write:confluence-content
+    - manage:jira-project

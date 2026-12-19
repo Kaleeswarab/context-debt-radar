@@ -1,8 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { view, requestJira, router } from '@forge/bridge';
 import { scoreIssue } from '../scoring';
 import { createDecisionRecord } from '../decision';
-import { FONT, EXPLAINER, levelFor, Lozenge, primaryButton, secondaryButton } from '../ui';
+import { loadHistory, recordPoint, getHistoryError } from '../history';
+import {
+  FONT, EXPLAINER, levelFor, Lozenge, StatCard, TrendChart,
+  primaryButton, secondaryButton,
+} from '../ui';
 
 const MAX_ISSUES = 20; // keep the demo fast
 const BATCH = 5;       // score a few issues at a time
@@ -19,6 +23,12 @@ async function loadOpenIssues(projectKey) {
   return data.issues || [];
 }
 
+function averageOf(list) {
+  return list.length
+    ? Math.round(list.reduce((s, r) => s + r.score, 0) / list.length)
+    : 0;
+}
+
 const card = {
   border: '1px solid #DCDFE4', borderRadius: 8, padding: 20, marginBottom: 20,
   background: '#fff',
@@ -26,14 +36,16 @@ const card = {
 
 export default function App() {
   const [rows, setRows] = useState(null);
+  const [history, setHistory] = useState([]);
   const [progress, setProgress] = useState('Loading…');
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [busyKey, setBusyKey] = useState(null);   // issue currently being fixed
+  const [busyKey, setBusyKey] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [scannedAt, setScannedAt] = useState(null);
+  const projectKeyRef = useRef(null);
 
-  // Scans the whole project. Used on first load and by the Rescan button.
+  // Scans the whole project, then saves a point to the trend history.
   const scan = useCallback(async () => {
     setScanning(true);
     setError(null);
@@ -41,6 +53,7 @@ export default function App() {
     try {
       const context = await view.getContext();
       const projectKey = context.extension.project.key;
+      projectKeyRef.current = projectKey;
       const issues = await loadOpenIssues(projectKey);
 
       const results = [];
@@ -53,6 +66,11 @@ export default function App() {
       }
       setRows(results);
       setScannedAt(new Date());
+      setHistory(
+        results.length
+          ? await recordPoint(projectKey, averageOf(results), results.length)
+          : await loadHistory(projectKey)
+      );
     } catch (e) {
       console.error(e);
       setError(e.message || 'Could not scan this project');
@@ -62,14 +80,18 @@ export default function App() {
 
   useEffect(() => { scan(); }, [scan]);
 
-  // Creates a decision record for one issue, then re-scores just that issue.
+  // Creates a decision record, re-scores that issue, and logs a new trend point.
   async function handleCreate(row) {
     setBusyKey(row.key);
     setActionError(null);
     try {
       await createDecisionRecord(row.key, row.summary);
       const updated = await scoreIssue(row.key);
-      setRows((prev) => prev.map((r) => (r.key === row.key ? updated : r)));
+      const nextRows = rows.map((r) => (r.key === row.key ? updated : r));
+      setRows(nextRows);
+      setHistory(
+        await recordPoint(projectKeyRef.current, averageOf(nextRows), nextRows.length)
+      );
     } catch (e) {
       console.error(e);
       setActionError(e.message || 'Could not create the decision record');
@@ -87,11 +109,29 @@ export default function App() {
   }
   if (!rows) return <p style={{ fontFamily: FONT, padding: 24 }}>{progress}</p>;
 
-  const average = rows.length
-    ? Math.round(rows.reduce((s, r) => s + r.score, 0) / rows.length)
-    : 0;
+  const average = averageOf(rows);
   const level = levelFor(average);
   const worst = [...rows].sort((a, b) => b.score - a.score).slice(0, 10);
+
+  // Headline numbers: how many issues have each kind of problem.
+  const countWith = (id) =>
+    rows.filter((r) => r.signals.some((s) => s.id === id)).length;
+  const buried = countWith('undocumented-decision');
+  const noDoc = countWith('no-doc');
+  const unowned = countWith('no-assignee');
+  const highDebt = rows.filter((r) => r.score >= 60).length;
+
+  // Trend note: compare the latest point with the one before it.
+  let trendNote = null;
+  if (history.length >= 2) {
+    const diff = history[history.length - 1].avg - history[history.length - 2].avg;
+    trendNote = {
+      text: diff === 0
+        ? 'No change since the previous scan'
+        : `${diff < 0 ? 'Down' : 'Up'} ${Math.abs(diff)} points since the previous scan`,
+      color: diff < 0 ? '#1F845A' : diff > 0 ? '#C9372C' : '#626F86',
+    };
+  }
 
   // Count how often each kind of missing context appears.
   const counts = {};
@@ -103,9 +143,8 @@ export default function App() {
 
   return (
     <div style={{ fontFamily: FONT, padding: 24, maxWidth: 960, color: '#172B4D' }}>
-      {/* Header with the Rescan button */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>Context Debt Radar</h2>
+        <h2 style={{ margin: 0 }}>Project overview</h2>
         <button style={primaryButton} onClick={scan} disabled={scanning}>
           {scanning ? progress : 'Rescan'}
         </button>
@@ -139,6 +178,35 @@ export default function App() {
             </div>
           </div>
 
+          {/* Headline numbers */}
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+            <StatCard label="Decisions buried in comments" value={buried}
+                      accent={buried ? '#C9372C' : '#1F845A'} />
+            <StatCard label="Issues with no linked doc" value={noDoc}
+                      accent={noDoc ? '#B38600' : '#1F845A'} />
+            <StatCard label="Issues with no owner" value={unowned}
+                      accent={unowned ? '#B38600' : '#1F845A'} />
+            <StatCard label="High-debt issues" value={highDebt}
+                      accent={highDebt ? '#C9372C' : '#1F845A'} />
+          </div>
+
+          {/* Trend */}
+          <div style={card}>
+            <h3 style={{ marginTop: 0 }}>Debt trend</h3>
+            {getHistoryError() && (
+             <div style={{ background: '#FFF7D6', color: '#7F5F01', padding: 8,
+                borderRadius: 4, marginBottom: 8, fontSize: 12 }}>
+             {getHistoryError()}
+            </div>
+            )}
+            {trendNote && (
+              <div style={{ color: trendNote.color, fontWeight: 600, marginBottom: 8 }}>
+                {trendNote.text}
+              </div>
+            )}
+            <TrendChart points={history} />
+          </div>
+
           {/* What's missing most */}
           <div style={card}>
             <h3 style={{ marginTop: 0 }}>What's missing most</h3>
@@ -170,7 +238,6 @@ export default function App() {
               </thead>
               <tbody>
                 {worst.map((r) => {
-                  // The fix button only makes sense for missing docs/decisions.
                   const fixable = r.signals.some(
                     (s) => s.id === 'no-doc' || s.id === 'undocumented-decision'
                   );

@@ -4,13 +4,13 @@ import { requestJira, requestConfluence } from '@forge/bridge';
 
 // Jira descriptions and comments are in Atlassian Document Format (ADF),
 // a JSON tree. This walks the tree and collects all plain text.
-function adfToText(node) {
+export function adfToText(node) {
   if (!node) return '';
   if (node.type === 'text') return node.text || '';
   return (node.content || []).map(adfToText).join(' ');
 }
 
-const DECISION_PATTERN =
+export const DECISION_PATTERN =
   /\b(we decided|decided to|agreed|let'?s go with|going with|final decision)\b/i;
 const AC_PATTERN =
   /(acceptance criteria|definition of done|\bAC:)/i;

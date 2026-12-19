@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { view } from '@forge/bridge';
+import { view,router } from '@forge/bridge';
 import { scoreIssue } from '../scoring';
 import { createDecisionRecord } from '../decision';
 import { FONT, EXPLAINER, levelFor, Lozenge, primaryButton } from '../ui';
@@ -9,6 +9,7 @@ export default function App() {
   const [error, setError] = useState(null);        // fatal: could not score
   const [actionError, setActionError] = useState(null); // button failed
   const [creating, setCreating] = useState(false);
+  const [createdUrl, setCreatedUrl] = useState(null);
 
   useEffect(() => {
     async function load() {
@@ -29,7 +30,9 @@ export default function App() {
     setCreating(true);
     setActionError(null);
     try {
-      await createDecisionRecord(result.key, result.summary);
+      const url = await createDecisionRecord(result.key, result.summary);
+      setCreatedUrl(url);
+      //await createDecisionRecord(result.key, result.summary);
       setResult(await scoreIssue(result.key));
     } catch (e) {
       console.error(e);
@@ -77,6 +80,15 @@ export default function App() {
           {actionError}
         </div>
       )}
+
+      {createdUrl && (
+      <p style={{ fontSize: 13 }}>
+          Decision record created.{' '}
+          <a href="#" onClick={(e) => { e.preventDefault(); router.open(createdUrl); }}>
+            Open it in Confluence
+         </a>
+      </p>
+    )}
 
       {fixable && (
         <button style={primaryButton} onClick={handleCreate} disabled={creating}>
