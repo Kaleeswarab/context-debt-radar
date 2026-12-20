@@ -35,6 +35,12 @@ modules:
       actions:
         - get-issue-context-debt
         - get-project-context-debt
+  rovo:mcp:
+    - key: context-debt-mcp
+      name: Context Debt MCP
+      tools:
+        - get-issue-context-debt
+        - get-project-context-debt
   action:
     - key: get-issue-context-debt
       name: Get issue context debt
@@ -77,17 +83,23 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/fb4c1b71-4d2a-4683-a6b8-bcff15cbbbe3
-
+  rovo:
+    tag: ctxdebt
+    description: Scores Jira issues and projects for missing context and suggests fixes
+    keywords:
+      - context-debt
+      - documentation
+      - decisions
 permissions:
   scopes:
     - read:jira-work
     - read:jira-user
     - write:jira-work
-    - read:space:confluence
-    - read:page:confluence
-    - write:page:confluence
+    - manage:jira-project
     - read:confluence-content.summary
     - read:confluence-content.all
     - read:confluence-space.summary
     - write:confluence-content
-    - manage:jira-project
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
